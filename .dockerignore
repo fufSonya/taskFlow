@@ -1,0 +1,6 @@
+.git
+node_modules
+dist
+server
+deploy/jenkins
+npm-debug.log

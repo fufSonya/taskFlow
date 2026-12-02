@@ -1,3 +1,13 @@
+x-node-healthcheck: &node-healthcheck
+  test:
+    - CMD
+    - node
+    - -e
+    - "const socket = require('node:net').connect(Number(process.env.PORT), '127.0.0.1'); socket.once('connect', () => socket.end()); socket.once('error', () => process.exit(1));"
+  interval: 3s
+  timeout: 3s
+  retries: 15
+
 services:
   database:
     image: postgres:17-alpine
@@ -18,31 +28,61 @@ services:
     build: ./server
     command: ["npm", "run", "start:projects"]
     environment:
+      PORT: "4001"
       DATABASE_URL: postgresql://taskflow:taskflow_local@database:5432/taskflow
     depends_on:
       database:
         condition: service_healthy
+    healthcheck: *node-healthcheck
 
   users:
     build: ./server
     command: ["npm", "run", "start:users"]
     environment:
+      PORT: "4002"
       DATABASE_URL: postgresql://taskflow:taskflow_local@database:5432/taskflow
     depends_on:
       database:
         condition: service_healthy
+    healthcheck: *node-healthcheck
 
   gateway:
     build: ./server
     command: ["npm", "run", "start:gateway"]
     environment:
+      PORT: "4000"
       PROJECTS_SERVICE_URL: http://projects:4001
       USERS_SERVICE_URL: http://users:4002
     ports:
       - "127.0.0.1:4000:4000"
     depends_on:
-      - projects
-      - users
+      projects:
+        condition: service_healthy
+      users:
+        condition: service_healthy
+    healthcheck: *node-healthcheck
+
+  frontend:
+    build: .
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  jenkins:
+    profiles: ["ci"]
+    build: ./deploy/jenkins
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - jenkins-data:/var/jenkins_home
 
 volumes:
   taskflow-data:
+  jenkins-data:
