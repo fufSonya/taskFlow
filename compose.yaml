@@ -23,15 +23,26 @@ services:
       database:
         condition: service_healthy
 
+  users:
+    build: ./server
+    command: ["npm", "run", "start:users"]
+    environment:
+      DATABASE_URL: postgresql://taskflow:taskflow_local@database:5432/taskflow
+    depends_on:
+      database:
+        condition: service_healthy
+
   gateway:
     build: ./server
     command: ["npm", "run", "start:gateway"]
     environment:
       PROJECTS_SERVICE_URL: http://projects:4001
+      USERS_SERVICE_URL: http://users:4002
     ports:
       - "127.0.0.1:4000:4000"
     depends_on:
       - projects
+      - users
 
 volumes:
   taskflow-data:

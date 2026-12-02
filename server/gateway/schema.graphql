@@ -1,9 +1,33 @@
+type User {
+  id: ID!
+  email: String!
+  name: String!
+}
+
+type Session {
+  token: String!
+  user: User!
+}
+
+enum ProjectRole {
+  OWNER
+  MEMBER
+}
+
+type ProjectMember {
+  id: ID!
+  email: String!
+  name: String!
+  role: ProjectRole!
+}
+
 type Project {
   id: ID!
   name: String!
   description: String!
   status: String!
   members: Int!
+  role: ProjectRole!
 }
 
 enum TaskStatus {
@@ -18,6 +42,7 @@ type Task {
   title: String!
   description: String!
   status: TaskStatus!
+  assigneeId: ID
 }
 
 input CreateProjectInput {
@@ -35,16 +60,21 @@ input CreateTaskInput {
   projectId: ID!
   title: String!
   description: String = ""
+  assigneeId: ID
 }
 
 type Query {
+  me: User!
   projects: [Project!]!
+  projectMembers(projectId: ID!): [ProjectMember!]!
   tasks(projectId: ID!): [Task!]!
 }
 
 type Mutation {
+  login(email: String!, password: String!): Session!
   createProject(input: CreateProjectInput!): Project!
   updateProject(id: ID!, input: UpdateProjectInput!): Project!
+  addProjectMember(projectId: ID!, email: String!): ProjectMember!
   createTask(input: CreateTaskInput!): Task!
   updateTaskStatus(id: ID!, status: TaskStatus!): Task!
 }
