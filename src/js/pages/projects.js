@@ -1,287 +1,151 @@
-import { escapeHtml, projectStatusBadge, priorityBadge, formatDate, getDeadlineLabel } from "../utils.js";
-import { openModal } from "../modal.js";
-import { showToast } from "../toast.js";
-import { canManageProjects } from "../permissions.js";
 import { icon } from "../icons.js";
-import { btn, badge, card, cardHeader, cardTitle, cardDescription, cardContent, input, label, formGroup, select } from "../ui.js";
-import { selectMenu, bindSelectMenu, filterRow, closeSelectMenus } from "../customSelect.js";
+import {
+  badge,
+  btn,
+  card,
+  cardContent,
+  cardDescription,
+  cardHeader,
+  cardTitle,
+  formGroup,
+  input,
+  label,
+  selectField,
+  textarea,
+} from "../ui.js";
+import {
+  escapeHtml,
+  PROJECT_STATUS_LABELS,
+  projectStatusBadge,
+} from "../utils.js";
 
-const PROJECT_STATUS_OPTIONS = [
-  { value: "all", label: "Все проекты" },
-  { value: "active", label: "Активные" },
-  { value: "planning", label: "Планирование" },
-  { value: "completed", label: "Завершённые" },
-  { value: "archived", label: "Архивные" },
-];
+export function attr(value) {
+  return escapeHtml(value).replaceAll('"', "&quot;");
+}
 
-export function renderProjects(container, ctx) {
-  const { projects, tasks, userProfile, onProjectAdd, onProjectUpdate, onProjectDelete, onTaskUpdate } = ctx;
-  let statusFilter = "all";
-
-  function getProjectStats(projectId) {
-    const projectTasks = tasks.filter((t) => t.projectId === projectId);
-    return {
-      tasks: projectTasks.length,
-      completedTasks: projectTasks.filter((t) => t.status === "done").length,
-    };
-  }
-
-  function filteredProjects() {
-    if (statusFilter === "all") return projects;
-    return projects.filter((p) => p.status === statusFilter);
-  }
-
-  function openCreateModal() {
-    const { overlay, close } = openModal({
-      title: "Создать новый проект",
-      description: "Добавьте название и описание для вашего проекта",
-      bodyHtml: `
-        ${formGroup(label("Название проекта", "proj-name"), input('id="proj-name" placeholder="Введите название"'))}
-        ${formGroup(label("Описание", "proj-desc"), input('id="proj-desc" placeholder="Краткое описание проекта"'))}
-      `,
-      footerHtml: `
-        ${btn("Отмена", { variant: "outline", attrs: "data-modal-close" })}
-        ${btn("Создать проект", { attrs: 'id="proj-create-btn"' })}
-      `,
-    });
-
-    overlay.querySelector("#proj-create-btn").addEventListener("click", () => {
-      const name = overlay.querySelector("#proj-name").value.trim();
-      const description = overlay.querySelector("#proj-desc").value.trim();
-      if (!name) return;
-      onProjectAdd({ id: Date.now().toString(), name, description, status: "planning", members: 1 });
-      close();
-      showToast("Проект создан");
-      render();
-    });
-  }
-
-  function openProjectDetail(project) {
-    const projectTasks = tasks.filter((t) => t.projectId === project.id);
-    const stats = getProjectStats(project.id);
-
-    const { overlay, close } = openModal({
-      title: escapeHtml(project.name),
-      description: escapeHtml(project.description),
-      wide: true,
-      bodyHtml: `
-        <div class="flex gap-2 mb-4 flex-wrap">
-          ${projectStatusBadge(project.status)}
-          ${badge(`👥 ${project.members}`, { variant: "outline" })}
-          ${badge(`✓ ${stats.completedTasks}/${stats.tasks}`, { variant: "outline" })}
-        </div>
-        <h3 class="font-medium mb-2">Задачи проекта</h3>
-        ${
-          projectTasks.length === 0
-            ? '<p class="text-muted-foreground text-sm">Нет задач</p>'
-            : projectTasks
-                .map(
-                  (t) => `
-          <div class="rounded-xl border p-3 mt-2 hover:shadow-md cursor-pointer transition-shadow" data-task-id="${t.id}">
-            <p class="font-medium">${escapeHtml(t.title)}</p>
-            <p class="text-sm text-muted-foreground">${escapeHtml(t.description)}</p>
-            <div class="flex gap-2 mt-2 flex-wrap">${priorityBadge(t.priority)} ${getDeadlineLabel(t.deadline)}</div>
-          </div>`,
-                )
-                .join("")
-        }
-      `,
-      footerHtml: btn("Закрыть", { variant: "outline", attrs: "data-modal-close" }),
-    });
-
-    overlay.querySelectorAll("[data-task-id]").forEach((el) => {
-      el.addEventListener("click", () => {
-        const task = tasks.find((t) => t.id === el.dataset.taskId);
-        if (task) openTaskDetail(task, close);
-      });
-    });
-  }
-
-  function openTaskDetail(task, parentClose) {
-    const statusOptions = ["todo", "in-progress", "review", "done"]
-      .map((s) => {
-        const labels = { todo: "К выполнению", "in-progress": "В работе", review: "На проверке", done: "Завершено" };
-        return `<option value="${s}" ${task.status === s ? "selected" : ""}>${labels[s]}</option>`;
-      })
-      .join("");
-
-    const { overlay, close } = openModal({
-      title: escapeHtml(task.title),
-      description: escapeHtml(task.description),
-      bodyHtml: `
-        ${formGroup(label("Статус"), select(statusOptions, 'id="task-status"'))}
-        <p class="text-sm text-muted-foreground">Исполнитель: ${escapeHtml(task.assignee)}</p>
-        <p class="text-sm text-muted-foreground">Дедлайн: ${formatDate(task.deadline)}</p>
-      `,
-      footerHtml: `
-        ${btn("Закрыть", { variant: "outline", attrs: "data-modal-close" })}
-        ${btn("Сохранить", { attrs: 'id="task-save"' })}
-      `,
-    });
-
-    overlay.querySelector("#task-save").addEventListener("click", () => {
-      onTaskUpdate({ ...task, status: overlay.querySelector("#task-status").value });
-      close();
-      if (parentClose) parentClose();
-      showToast("Задача обновлена");
-      render();
-    });
-  }
-
-  function openSettingsModal(project, e) {
-    if (e) e.stopPropagation();
-    const canManage = canManageProjects(userProfile.email);
-
-    const { overlay, close } = openModal({
-      title: "Настройки проекта",
-      description: "Измените параметры проекта или удалите его",
-      bodyHtml: `
-        ${formGroup(label("Название", "edit-name"), input(`id="edit-name" value="${escapeHtml(project.name)}"`))}
-        ${formGroup(label("Описание", "edit-desc"), input(`id="edit-desc" value="${escapeHtml(project.description)}"`))}
-        ${formGroup(
-          label("Статус", "edit-status"),
-          select(
-            ["planning", "active", "completed", "archived"]
-              .map((s) => {
-                const labels = { planning: "Планирование", active: "Активный", completed: "Завершён", archived: "Архивный" };
-                return `<option value="${s}" ${project.status === s ? "selected" : ""}>${labels[s]}</option>`;
-              })
-              .join(""),
-            'id="edit-status"',
-          ),
-        )}
-        ${
-          canManage
-            ? `<div class="flex gap-2 pt-4 border-t mt-4">
-            ${btn(project.status === "archived" ? "Восстановить" : "Архивировать", { variant: "outline", className: "flex-1", attrs: 'id="archive-btn"' })}
-            ${btn("Удалить проект", { variant: "destructive", className: "flex-1", attrs: 'id="delete-btn"' })}
-          </div>`
-            : ""
-        }
-      `,
-      footerHtml: `
-        ${btn("Отмена", { variant: "outline", attrs: "data-modal-close" })}
-        ${btn("Сохранить изменения", { attrs: 'id="save-proj"' })}
-      `,
-    });
-
-    overlay.querySelector("#save-proj")?.addEventListener("click", () => {
-      onProjectUpdate({
-        ...project,
-        name: overlay.querySelector("#edit-name").value.trim(),
-        description: overlay.querySelector("#edit-desc").value.trim(),
-        status: overlay.querySelector("#edit-status").value,
-      });
-      close();
-      showToast("Проект обновлён");
-      render();
-    });
-
-    overlay.querySelector("#archive-btn")?.addEventListener("click", () => {
-      const newStatus = project.status === "archived" ? "active" : "archived";
-      onProjectUpdate({ ...project, status: newStatus });
-      close();
-      showToast(newStatus === "archived" ? "Проект архивирован" : "Проект восстановлен");
-      render();
-    });
-
-    overlay.querySelector("#delete-btn")?.addEventListener("click", () => {
-      onProjectDelete(project.id);
-      close();
-      showToast("Проект удалён");
-      render();
-    });
-  }
-
-  function render() {
-    closeSelectMenus();
-    const canManage = canManageProjects(userProfile.email);
-    const list = filteredProjects();
-
-    container.innerHTML = `
-      <div class="p-6">
-        <div class="flex items-center justify-between mb-4">
-          <div>
-            <h1>Проекты</h1>
-            <p class="text-muted-foreground">Управляйте своими проектами и задачами</p>
-          </div>
-          ${btn(`${icon("plus", "mr-2 h-4 w-4")}Новый проект`, { attrs: 'id="new-project-btn"' })}
-        </div>
-
-        ${filterRow(selectMenu("status-filter", PROJECT_STATUS_OPTIONS, statusFilter, "w-[200px]", "Статус проекта"), "mb-6")}
-
-        <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          ${
-            list.length === 0
-              ? '<p class="text-muted-foreground col-span-full text-center py-8">Нет проектов</p>'
-              : list
-                  .map((project) => {
-                    const stats = getProjectStats(project.id);
-                    const pct = stats.tasks > 0 ? Math.round((stats.completedTasks / stats.tasks) * 100) : 0;
-                    return card(`
-                <div class="hover:shadow-lg transition-shadow cursor-pointer group relative" data-project-id="${project.id}">
-                  ${cardHeader(`
-                    <div class="flex items-start justify-between">
-                      ${icon("folderKanban", "h-8 w-8 text-primary")}
-                      <div class="flex items-center gap-2">
-                        ${projectStatusBadge(project.status)}
-                        ${canManage ? btn(icon("settings", "h-4 w-4"), { variant: "ghost", size: "icon", className: "h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity", attrs: `data-settings="${project.id}"` }) : ""}
-                      </div>
-                    </div>
-                    ${cardTitle(escapeHtml(project.name), "mt-4")}
-                    ${cardDescription(escapeHtml(project.description))}
-                  `)}
-                  ${cardContent(`
-                    <div class="flex items-center gap-4 text-sm text-muted-foreground">
-                      <div class="flex items-center gap-1">${icon("users", "h-4 w-4")}<span>${project.members}</span></div>
-                      <div class="flex items-center gap-1">${icon("clock", "h-4 w-4")}<span>${stats.completedTasks}/${stats.tasks} задач</span></div>
-                    </div>
-                    <div class="mt-4">
-                      <div class="flex items-center justify-between text-sm mb-1">
-                        <span class="text-muted-foreground">Прогресс</span>
-                        <span class="font-medium">${pct}%</span>
-                      </div>
-                      <div class="h-2 bg-secondary rounded-full overflow-hidden">
-                        <div class="h-full bg-primary transition-all" style="width:${pct}%"></div>
-                      </div>
-                    </div>
-                  `)}
-                </div>
-              `);
-                  })
-                  .join("")
-          }
-        </div>
+export function renderProjects(projects) {
+  const cards = projects.map((project) =>
+    card(`
+    ${cardHeader(`
+      ${cardTitle(escapeHtml(project.name))}
+      ${project.description ? cardDescription(escapeHtml(project.description)) : ""}
+    `)}
+    ${cardContent(`
+      <div class="flex flex-wrap items-center gap-2">
+        ${projectStatusBadge(project.status)}
+        <span class="text-sm text-muted-foreground">Участников: ${project.members}</span>
       </div>
-    `;
+      ${btn("Открыть проект", { attrs: `data-open-project="${attr(project.id)}"`, variant: "outline", className: "mt-4" })}
+    `)}
+  `),
+  );
 
-    container.querySelector("#new-project-btn")?.addEventListener("click", openCreateModal);
-    bindSelectMenu(container, "status-filter", PROJECT_STATUS_OPTIONS, (value) => {
-      statusFilter = value;
-      render();
-    });
+  return `
+    <section aria-labelledby="projects-title">
+      <h1 id="projects-title" class="mb-5 text-2xl font-semibold">Проекты</h1>
+      <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div class="grid gap-4 md:grid-cols-2">
+          ${cards.join("") || '<p class="text-muted-foreground">У вас пока нет проектов.</p>'}
+        </div>
+        ${card(`
+          ${cardHeader(cardTitle("Новый проект"))}
+          ${cardContent(`
+            <form id="project-create" class="grid gap-4">
+              ${projectFields()}
+              ${btn(`${icon("plus")} Создать проект`, { type: "submit" })}
+            </form>
+          `)}
+        `)}
+      </div>
+    </section>
+  `;
+}
 
-    container.querySelectorAll("[data-project-id]").forEach((el) => {
-      el.addEventListener("click", () => {
-        const project = projects.find((p) => p.id === el.dataset.projectId);
-        if (project) openProjectDetail(project);
-      });
-    });
-
-    container.querySelectorAll("[data-settings]").forEach((btnEl) => {
-      btnEl.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const project = projects.find((p) => p.id === btnEl.dataset.settings);
-        if (project) openSettingsModal(project, e);
-      });
-    });
+function projectFields(project) {
+  const prefix = project ? "edit" : "new";
+  const name = project?.name ?? "";
+  const description = project?.description ?? "";
+  let statusField = "";
+  if (project) {
+    const statuses = new Map(Object.entries(PROJECT_STATUS_LABELS));
+    if (!statuses.has(project.status))
+      statuses.set(project.status, project.status);
+    const options = [...statuses]
+      .map(
+        ([value, title]) =>
+          `<option value="${attr(value)}"${value === project.status ? " selected" : ""}>${escapeHtml(title)}</option>`,
+      )
+      .join("");
+    statusField = formGroup(
+      label("Статус проекта", "edit-status"),
+      selectField(options, 'id="edit-status" name="status"', "w-full"),
+    );
   }
+  return `
+    ${formGroup(label("Название проекта", `${prefix}-name`), input(`id="${prefix}-name" name="name" maxlength="120" value="${attr(name)}" required`))}
+    ${formGroup(label("Описание", `${prefix}-description`), textarea(escapeHtml(description), `id="${prefix}-description" name="description" maxlength="2000"`))}
+    ${statusField}
+  `;
+}
 
-  render();
-  return {
-    openProjectById(projectId) {
-      const project = projects.find((p) => p.id === projectId);
-      if (project) openProjectDetail(project);
-    },
-  };
+export function renderProjectInfo(project) {
+  const owner = project.role === "OWNER";
+  return `
+    ${btn("← Все проекты", { attrs: 'id="back-projects"', variant: "ghost", className: "mb-3" })}
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0">
+        <h1 class="text-2xl font-semibold break-words">${escapeHtml(project.name)}</h1>
+        ${project.description ? `<p class="mt-1 break-words text-muted-foreground">${escapeHtml(project.description)}</p>` : ""}
+      </div>
+      <div class="flex flex-wrap gap-2">
+        ${projectStatusBadge(project.status)}
+        ${badge(owner ? "Руководитель" : "Участник", { variant: "outline" })}
+      </div>
+    </div>
+  `;
+}
+
+export function renderProjectEdit(project) {
+  if (project.role !== "OWNER") return "";
+  return card(`
+    ${cardHeader(cardTitle("Редактировать проект"))}
+    ${cardContent(`
+      <form id="project-edit" class="grid gap-4">
+        ${projectFields(project)}
+        ${btn("Сохранить проект", { type: "submit", variant: "outline" })}
+      </form>
+    `)}
+  `);
+}
+
+export function renderMembers(project, members) {
+  const people = members
+    .map(
+      ({ name, email, role }) => `
+    <li class="flex flex-wrap items-center justify-between gap-2 border-b py-2 last:border-b-0">
+      <div class="min-w-0">
+        <p class="font-medium break-words">${escapeHtml(name)}</p>
+        <p class="text-sm text-muted-foreground break-words">${escapeHtml(email)}</p>
+      </div>
+      ${badge(role === "OWNER" ? "Руководитель" : "Участник", { variant: "outline" })}
+    </li>
+  `,
+    )
+    .join("");
+  return card(`
+    ${cardHeader(cardTitle("Участники проекта"))}
+    ${cardContent(`
+      <ul>${people}</ul>
+      ${
+        project.role === "OWNER"
+          ? `
+        <form id="member-add" class="mt-4 grid gap-3">
+          ${formGroup(label("Email участника", "member-email"), input('id="member-email" name="email" type="email" maxlength="254" required'))}
+          ${btn("Добавить участника", { type: "submit", variant: "outline" })}
+        </form>
+      `
+          : ""
+      }
+    `)}
+  `);
 }

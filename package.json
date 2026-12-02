@@ -13,9 +13,6 @@
     "format": "prettier --write \"src/**/*.{js,css}\" \"index.html\"",
     "format:check": "prettier --check \"src/**/*.{js,css}\" \"index.html\""
   },
-  "dependencies": {
-    "@supabase/supabase-js": "^2.105.4"
-  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "4.1.12",
