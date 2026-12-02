@@ -6,6 +6,45 @@ type Project {
   members: Int!
 }
 
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+type Task {
+  id: ID!
+  projectId: ID!
+  title: String!
+  description: String!
+  status: TaskStatus!
+}
+
+input CreateProjectInput {
+  name: String!
+  description: String = ""
+}
+
+input UpdateProjectInput {
+  name: String
+  description: String
+  status: String
+}
+
+input CreateTaskInput {
+  projectId: ID!
+  title: String!
+  description: String = ""
+}
+
 type Query {
   projects: [Project!]!
+  tasks(projectId: ID!): [Task!]!
+}
+
+type Mutation {
+  createProject(input: CreateProjectInput!): Project!
+  updateProject(id: ID!, input: UpdateProjectInput!): Project!
+  createTask(input: CreateTaskInput!): Task!
+  updateTaskStatus(id: ID!, status: TaskStatus!): Task!
 }
