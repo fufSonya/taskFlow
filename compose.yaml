@@ -1,0 +1,37 @@
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: taskflow
+      POSTGRES_USER: taskflow
+      POSTGRES_PASSWORD: taskflow_local
+    volumes:
+      - taskflow-data:/var/lib/postgresql/data
+      - ./server/projects/init.sql:/docker-entrypoint-initdb.d/01-projects.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "taskflow", "-d", "taskflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  projects:
+    build: ./server
+    command: ["npm", "run", "start:projects"]
+    environment:
+      DATABASE_URL: postgresql://taskflow:taskflow_local@database:5432/taskflow
+    depends_on:
+      database:
+        condition: service_healthy
+
+  gateway:
+    build: ./server
+    command: ["npm", "run", "start:gateway"]
+    environment:
+      PROJECTS_SERVICE_URL: http://projects:4001
+    ports:
+      - "127.0.0.1:4000:4000"
+    depends_on:
+      - projects
+
+volumes:
+  taskflow-data:
